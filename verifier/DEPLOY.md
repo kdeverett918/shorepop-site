@@ -12,15 +12,20 @@ were not changed. Never push the verifier candidate to `main` or restart the leg
 Current configuration: PostgreSQL durable store on the existing studio database and dedicated
 schema/role, Michael Unity project `aea5f7f0-ebcb-4745-98c5-378bb2ad2feb` only,
 Google `com.shorepop.game`, Apple `com.dizzywalk.shorepop`, team `UH99QQFW52`,
-ASC app `6821483469`. Michael's IAP key9RDVJJ3BLL is found, loaded privately, and Sandbox
-authentication tested. Production401 remains a post-release recheck; no genuine transaction
+ASC app `6821483469`. Michael's IAP key `9RDVJJ3BLL` is found, loaded privately, and Sandbox
+authentication tested. Production 401 remains a post-release recheck; no genuine transaction
 was created during service verification. Exact settings, health/build, authentication boundary,
 and isolated PostgreSQL test receipts are in the game repository at
 `outputs/engineering-completion-20261011/backend/`.
 
-The current catalog has17 products, including two consumable fishing bundles and the permanent
-Ocean Master rod. `/healthz` now checks required PostgreSQL tables and returns503 on a storage
-failure. Keep `VERIFIER_REVENUE_PROOF_KEY` and subscription epoch1791672606408 stable across
+The current catalog has **20 products**, including the 3 high-tier gem packs (`gg.shorepop.gems.6500`
+at $49.99, `gg.shorepop.gems.14000` at $99.99, `gg.shorepop.gems.30000` at $199.99), two legacy
+gem-compensated consumable fishing bundles (`tackle_box`, `fishers_crate`), and the permanent
+Ocean Master rod (`rod_ocean`, honored as the Golden Super Yacht hull in Tide Lasso). **Release gate:**
+redeploy `shorepop-verifier-michael` with this 20-product allow-list (`server/verifier/Contracts.cs`)
+before selling the $49.99–$199.99 gem packs on production stores. `/healthz` checks required
+PostgreSQL tables and returns 503 on a storage
+failure. Keep `VERIFIER_REVENUE_PROOF_KEY` and subscription epoch `1791672606408` stable across
 deployments. Rollback must retain durable storage and all additive schema tables, including
 proof suppressions and privacy deletion requests. A successful configuration or health response
 does not establish a genuine store purchase, renewal, refund or attribution delivery.

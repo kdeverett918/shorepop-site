@@ -736,7 +736,7 @@ internal static class HardeningTests
             }
             else
             {
-                Expect(ShorepopCatalog.ProductIds.Count == 17, $"expected 17 catalog products, got {ShorepopCatalog.ProductIds.Count}");
+                Expect(ShorepopCatalog.ProductIds.Count == 20, $"expected 20 catalog products, got {ShorepopCatalog.ProductIds.Count}");
                 baselineSkus = ShorepopCatalog.ProductIds.ToList();
             }
 

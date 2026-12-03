@@ -544,7 +544,7 @@ await CaseAsync("apple reconcile (fake App Store Server API): later refund and r
 Case("catalog kinds mirror IapCatalog; Apple type never loosens a consumable", () =>
 {
     var consumables = ShorepopCatalog.ProductIds.Where(id => ShorepopCatalog.CatalogKind(id) == ProductKind.Consumable).OrderBy(x => x, StringComparer.Ordinal).ToArray();
-    Expect(consumables.Length == 13 && consumables.All(id => id.Contains(".gems.") || id.Contains(".coins.") || id is "gg.shorepop.lives.refill"
+    Expect(consumables.Length == 16 && consumables.All(id => id.Contains(".gems.") || id.Contains(".coins.") || id is "gg.shorepop.lives.refill"
         or "gg.shorepop.abilities.bundle" or "gg.shorepop.welcome" or "gg.shorepop.shellbank"
         or "gg.shorepop.fishing.tackle_box" or "gg.shorepop.fishing.fishers_crate"), "consumable set " + string.Join(",", consumables));
     Expect(ShorepopCatalog.CatalogKind("gg.shorepop.noads") == ProductKind.NonConsumable && ShorepopCatalog.CatalogKind("gg.shorepop.starter") == ProductKind.NonConsumable &&

@@ -40,7 +40,7 @@ internal static class PlatformIdentityTests
         }
         test("fishing catalog: all products retain their exact settlement kind", () =>
         {
-            Check(ShorepopCatalog.ProductIds.Count == 17, "catalog must match integrated 17-product client");
+            Check(ShorepopCatalog.ProductIds.Count == 20, "catalog must match integrated 20-product client");
             foreach (string id in new[] { "gg.shorepop.fishing.tackle_box", "gg.shorepop.fishing.fishers_crate" })
             {
                 Check(ShorepopCatalog.ProductIds.Contains(id), "fishing product absent");

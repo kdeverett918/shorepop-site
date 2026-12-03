@@ -182,14 +182,15 @@ public static class ShorepopCatalog
     };
     public const string SubscriptionProductId = "gg.shorepop.pass.monthly";
 
-    // Mirrors NativeProductTable including fishing WP5 (17 rows, 2026-10-11).
+    // Mirrors NativeProductTable including fishing WP5 + high-tier gem packs (20 rows).
     public static readonly IReadOnlySet<string> ProductIds = new HashSet<string>(StringComparer.Ordinal)
     {
         "gg.shorepop.noads", "gg.shorepop.starter", "gg.shorepop.lives.refill",
         "gg.shorepop.coins.600", "gg.shorepop.coins.1600", "gg.shorepop.abilities.bundle",
         "gg.shorepop.gems.80", "gg.shorepop.gems.260", "gg.shorepop.gems.550",
-        "gg.shorepop.gems.1200", "gg.shorepop.gems.2800", SubscriptionProductId,
-        "gg.shorepop.welcome", "gg.shorepop.shellbank",
+        "gg.shorepop.gems.1200", "gg.shorepop.gems.2800",
+        "gg.shorepop.gems.6500", "gg.shorepop.gems.14000", "gg.shorepop.gems.30000",
+        SubscriptionProductId, "gg.shorepop.welcome", "gg.shorepop.shellbank",
         "gg.shorepop.fishing.tackle_box", "gg.shorepop.fishing.fishers_crate", "gg.shorepop.fishing.rod_ocean",
     };
 
