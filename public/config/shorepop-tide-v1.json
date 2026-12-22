@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "updated": "2026-12-22",
+  "kill_ads": false,
+  "kill_interstitial": false,
+  "kill_app_open": false,
+  "kill_banner": false,
+  "kill_rewarded": false,
+  "kill_pre_ad_card": false,
+  "kill_offer_no_ads": false,
+  "kill_offer_win_back": false,
+  "kill_offer_update": false,
+  "first_ad_keep_v1_enabled": true,
+  "rollout_pct": {
+    "ads": 100,
+    "interstitial": 100,
+    "app_open": 100,
+    "banner": 100,
+    "rewarded": 100,
+    "pre_ad_card": 100,
+    "offer_no_ads": 100,
+    "offer_win_back": 100,
+    "offer_update": 100
+  },
+  "ads_blocked_creatives": [],
+  "ads_blocked_networks": [],
+  "ads": {
+    "is_start_offset_levels": 0,
+    "is_start_session": 1,
+    "is_start_delay_s": 0,
+    "is_gap_s": 45,
+    "is_gap_t23_s": 30,
+    "is_daily_cap": 20,
+    "is_daily_cap_t23": 20,
+    "is_session_cap": 0,
+    "is_break_interval": 1,
+    "banner": {
+      "enabled": true,
+      "from_level": 4
+    },
+    "app_open": {
+      "enabled": true,
+      "resume_enabled": true,
+      "resume_away_s": 60
+    }
+  },
+  "meta_sdk_launch_pct": 100,
+  "campaign_objectives": {},
+  "studio_device_hashes": [],
+  "telemetry": {
+    "rev_pulse": {
+      "pulse_gate_on": 1,
+      "pulse_wins_pct": 25,
+      "pulse_wins_min": 3,
+      "qual_wins_pct": 25,
+      "pulse_usd_pct": 100,
+      "pulse_usd_pct_t1": 100,
+      "pulse_usd_pct_t2": 45,
+      "pulse_usd_pct_t3": 35,
+      "pulse_usd_pct_t4": 100,
+      "pulse_step_pct": 75,
+      "pulse_window_h": 156,
+      "pulse_d0_inc_cap": 1,
+      "rev_unit_pct": 100,
+      "rev_unit_d0_cap": 1
+    }
+  }
+}
