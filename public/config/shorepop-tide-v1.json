@@ -9,7 +9,7 @@
   "kill_pre_ad_card": false,
   "kill_offer_no_ads": false,
   "kill_offer_win_back": false,
-  "kill_offer_update": false,
+  "kill_offer_update": true,
   "first_ad_keep_v1_enabled": true,
   "rollout_pct": {
     "ads": 100,
