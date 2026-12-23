@@ -46,5 +46,7 @@ Set `iphoneOut` to `true` in `src/config/site.ts`. The iPhone line on Home, the 
 
 ## Deploy
 
-Render deploys `main` automatically (see `render.yaml`). Custom domains: `shorepop.com` and
-`www.shorepop.com`.
+Render builds the live site from the branch `codex/shorepop-web-release` on every push. The branch is
+set in Render; `render.yaml` still names `main`. A push to `main` deploys the purchase verifier, not
+the site. CI runs only for `main` and for pull requests to it, so run the checks above before a push.
+Custom domains: `shorepop.com` and `www.shorepop.com`.
