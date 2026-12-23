@@ -62,6 +62,18 @@ export default function PrivacyPage() {
             connects to them. TestFlight or Google Play may separately provide testing, installation
             and diagnostic information under their own settings and policies.
           </p>
+          <p>
+            On Android, the game also records its own screen so that we can see where players get
+            stuck. It takes a still picture about every three seconds and when the page changes, and
+            adds notes such as the reef, the result, items bought, errors and how smoothly the game
+            runs. It does not record sound, ads, the store&apos;s payment window or the Delete
+            account page. Each recording carries the installation identifier described above, your
+            country and the game version. It goes to a service we run on Render&apos;s servers in
+            the United States, which deletes it after 14 days; Render&apos;s backup copies can last
+            up to seven days longer. Where we ask for consent, recording starts only after you
+            agree. From version 1.5.0 you can stop it in Settings, under Privacy, by turning off{' '}
+            <strong>Share stats</strong>. That also erases recordings still waiting on your device.
+          </p>
 
           <h2 className={headingClass}>Advertising and measuring campaigns</h2>
           <p>
@@ -95,8 +107,8 @@ export default function PrivacyPage() {
           <h2 className={headingClass}>Your privacy choices</h2>
           <p>
             In versions that provide <strong>Share stats</strong> in Settings, use it to change game
-            analytics, diagnostics and campaign measurement collection. Advertising choices are
-            separate: use
+            analytics, screen recording, diagnostics and campaign measurement collection.
+            Advertising choices are separate: use
             <strong> Privacy choices</strong> in Settings when it is available, the consent message
             shown for your region, and your device&apos;s advertising and tracking settings. On iOS,
             you can manage the app&apos;s tracking permission in system Settings. Turning off stats
@@ -134,9 +146,10 @@ export default function PrivacyPage() {
             There is no single automatic deletion period for all Shorepop data. Purchase and
             entitlement records can be retained for verification, restoration, refund handling,
             fraud prevention and legal obligations. Analytics, diagnostic and support records are
-            handled according to their purpose and the relevant service&apos;s retention settings. A
-            short-lived purchase-recovery copy, where used, does not set the retention period for
-            the underlying transaction record.
+            handled according to their purpose and the relevant service&apos;s retention settings.
+            Screen recordings are deleted after 14 days, as described above. A short-lived
+            purchase-recovery copy, where used, does not set the retention period for the underlying
+            transaction record.
           </p>
           <p>
             If your version includes Delete account in Settings, choose it to initiate deletion from
@@ -222,7 +235,7 @@ export default function PrivacyPage() {
               <a href="https://render.com/privacy" className={linkClass}>
                 Render
               </a>{' '}
-              (website and service hosting)
+              (website and service hosting, including screen recordings)
             </li>
           </ul>
 

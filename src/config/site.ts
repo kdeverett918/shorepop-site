@@ -8,7 +8,7 @@ export const siteConfig = {
   appId: 'com.shorepop.game',
   ogImage: '/og-image.png',
   owner: 'Dizzywalk Records LLC',
-  policyDate: '2026-10-11',
+  policyDate: '2026-12-22',
 } as const
 
 export const mailtoLaunch = `mailto:${siteConfig.email}?subject=${encodeURIComponent(
