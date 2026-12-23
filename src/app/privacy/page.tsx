@@ -79,10 +79,11 @@ export default function PrivacyPage() {
           <p>
             Versions with advertising use AppLovin MAX and participating networks, including Google
             AdMob, to show ads and deliver rewards for eligible completed ads. These providers may
-            process device and app information, advertising or vendor identifiers when available, IP
-            addresses, approximate location, ad interactions, revenue and privacy choices. This
-            supports ad delivery, measurement, fraud prevention and, where permitted, personalized
-            advertising. The participating networks can vary by platform, region and ad.
+            process device and app information, crash logs and performance data, advertising or
+            vendor identifiers when available, IP addresses, approximate location, ad interactions,
+            purchase history, revenue and privacy choices. This supports ad delivery, measurement,
+            fraud prevention and, where permitted, personalized advertising. The participating
+            networks can vary by platform, region and ad.
           </p>
           <p>
             Tenjin helps us understand which campaigns bring players to Shorepop. It can receive
