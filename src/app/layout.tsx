@@ -22,38 +22,23 @@ const nunito = Nunito({
 export const metadata: Metadata = {
   metadataBase: new URL(siteConfig.url),
   title: {
-    default: `${siteConfig.name}: ${siteConfig.tagline}`,
-    template: `%s | ${siteConfig.name}`,
+    default: siteConfig.title,
+    template: `%s | ${siteConfig.gameName}`,
   },
+  applicationName: siteConfig.gameName,
   description: siteConfig.description,
   robots: { index: true, follow: true },
-  openGraph: {
-    type: 'website',
-    locale: 'en_US',
-    url: siteConfig.url,
-    siteName: siteConfig.name,
-    title: `${siteConfig.name}: ${siteConfig.tagline}`,
-    description: siteConfig.description,
-    images: [{ url: siteConfig.ogImage, width: 1200, height: 630, alt: 'The Shorepop app icon' }],
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: `${siteConfig.name}: ${siteConfig.tagline}`,
-    description: siteConfig.description,
-    images: [siteConfig.ogImage],
-  },
-  alternates: { canonical: '/' },
   icons: {
     icon: [
-      { url: '/favicon.ico', sizes: '32x32' },
-      { url: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+      { url: '/favicon.ico', sizes: '48x48' },
+      { url: '/img/tide/icon-192.png', sizes: '192x192', type: 'image/png' },
     ],
     apple: '/apple-touch-icon.png',
   },
 }
 
 export const viewport: Viewport = {
-  themeColor: '#0b2b53',
+  themeColor: '#061a2e',
   width: 'device-width',
   initialScale: 1,
 }
@@ -64,7 +49,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="flex min-h-full flex-col">
         <a
           href="#main-content"
-          className="focus:bg-berry sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:rounded-full focus:px-4 focus:py-2 focus:font-bold focus:text-white"
+          className="focus:bg-gold focus:text-abyss sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-50 focus:rounded-full focus:px-4 focus:py-2 focus:font-bold"
         >
           Skip to main content
         </a>

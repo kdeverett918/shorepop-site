@@ -1,38 +1,42 @@
 import Image from 'next/image'
+import { PlayButton } from '@/components/play-button'
 import { Container } from './container'
-
-const links = [
-  { href: '/support', label: 'Support' },
-  { href: '/press', label: 'Press' },
-]
 
 export function Header() {
   return (
-    <header className="border-navy/10 bg-sand/85 sticky top-0 z-40 border-b backdrop-blur">
-      <Container className="flex h-16 items-center justify-between">
-        <a href="/" className="flex items-center gap-3" aria-label="Shorepop home">
+    <header className="bg-abyss sticky top-0 z-40 text-white">
+      <Container className="flex h-16 items-center justify-between gap-2">
+        <a href="/" className="flex min-h-11 items-center gap-2 rounded-lg sm:gap-2.5">
           <Image
-            src="/img/icon-512.webp"
+            src="/img/tide/icon-96.webp"
             alt=""
-            width={36}
-            height={36}
-            className="rounded-[10px] shadow-sm"
-            priority
+            width={40}
+            height={40}
+            loading="eager"
+            className="rounded-[10px]"
           />
-          <span className="font-display text-navy text-2xl font-semibold">Shorepop</span>
+          <span className="font-display leading-none font-semibold">
+            <span className="block text-xl">Shorepop</span>
+            <span className="text-gold mt-0.5 block text-sm">Tide Lasso</span>
+          </span>
         </a>
         <nav aria-label="Main">
-          <ul className="flex items-center gap-1 sm:gap-2">
-            {links.map((l) => (
-              <li key={l.href}>
-                <a
-                  href={l.href}
-                  className="text-navy hover:bg-cream rounded-full px-3 py-2 text-base font-bold sm:px-4"
-                >
-                  {l.label}
-                </a>
-              </li>
-            ))}
+          <ul className="flex items-center gap-1 sm:gap-3">
+            <li>
+              <a href="/support" className="header-link">
+                Support
+              </a>
+            </li>
+            <li className="hidden sm:block">
+              <a href="/press" className="header-link">
+                Press
+              </a>
+            </li>
+            <li>
+              <PlayButton size="small">
+                Play free<span className="sr-only"> on Google Play</span>
+              </PlayButton>
+            </li>
           </ul>
         </nav>
       </Container>

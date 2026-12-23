@@ -1,45 +1,63 @@
 import Image from 'next/image'
+import { Band } from '@/components/band'
+import { HeroFilm } from '@/components/hero-film'
 import { Container } from '@/components/layout/container'
-import { PhoneFrame } from '@/components/phone-frame'
+import { PlayButton } from '@/components/play-button'
 import { GameJsonLd } from '@/components/seo/json-ld'
-import { mailtoLaunch } from '@/config/site'
-import { coasts } from '@/data/coasts'
+import { pageMetadata } from '@/config/page-metadata'
+import { siteConfig } from '@/config/site'
 
-const features = [
-  '300 campaign puzzles across five coasts',
-  'A fox companion that reacts to your moves and celebrates your wins',
-  'Win levels to bring color back to the coast',
-  'Rockets, bombs, prisms and their combinations',
-  'Crates, ice, shells, message bottles and sand to clear',
-  'Three stars per level, earned by how far past the target you finish',
-  'A bonus for every move you did not need',
-  'A personal best per level, called out when you beat it',
-  'Three lives shared across the game, one back every 20 minutes',
-  'Undo, for as long as the puzzle is running',
-  'A daily tide: one fresh puzzle each day, yesterday’s as a replay, a seven-stamp card, and no penalty for missing a day',
-  'Spend stars to relight spots on the shore',
-  'A fishing break and a collection of catches',
-  'Original music and sound, gentle motion, text size and haptics controls',
-  'Saved progress on your device and play without a connection',
+export const metadata = pageMetadata({ path: '/' })
+
+const steps = [
+  { icon: 'helm', text: 'Hold and drag to steer.' },
+  { icon: 'rope', text: 'Sail a ring around the treasure.' },
+  { icon: 'chest', text: 'Cross your own wake to pull it aboard.' },
 ]
 
-function ComingSoon({ className = '' }: { className?: string }) {
+const reefs = [
+  {
+    src: '/img/tide/reef-storm.webp',
+    name: 'Storm Strait',
+    text: 'Lightning rings the water first.',
+    alt: 'A white circle with a bolt marks the water beside the boat before the lightning strikes.',
+  },
+  {
+    src: '/img/tide/reef-shark.webp',
+    name: 'Ice Floe Sound',
+    text: 'A shark draws its line, then charges.',
+    alt: 'A hammerhead crosses the rope. Pink arrows lead to the circle where its charge will end.',
+  },
+  {
+    src: '/img/tide/reef-whirlpool.webp',
+    name: 'Whirlpool Narrows',
+    text: 'A ring shows how far it pulls.',
+    alt: 'The boat cuts through a whirlpool. A dashed white ring shows how far its pull reaches.',
+  },
+  {
+    src: '/img/tide/reef-kraken.webp',
+    name: 'Kraken Trench',
+    text: 'The spot glows, then the arm comes up.',
+    alt: 'A purple kraken arm rises out of a marked red circle and grabs at the rope behind the boat.',
+  },
+]
+
+const harbor = [
+  { icon: 'shipyard', name: 'Shipyard', text: 'Six upgrades and six ship classes.' },
+  { icon: 'fish', name: 'Fishing', text: 'Ten kinds of fish for the galley.' },
+  { icon: 'trophy', name: 'Regatta', text: 'A new race for trophies every week.' },
+]
+
+function GameIcon({ name, size = 64 }: { name: string; size?: number }) {
   return (
-    <div className={`flex flex-col items-start gap-4 ${className}`}>
-      <p className="text-navy text-base font-bold sm:text-lg">
-        Coming soon to Google Play and the App Store.
-      </p>
-      <a
-        href={mailtoLaunch}
-        className="bg-berry font-display shadow-lift hover:bg-berry-deep inline-flex items-center rounded-full px-7 py-3.5 text-lg font-semibold text-white transition-colors"
-      >
-        Email me when it launches
-      </a>
-      <p className="text-muted text-sm">
-        Opens a message to hello@shorepop.com. No mailing list, no tracking, just a reply when the
-        game is out.
-      </p>
-    </div>
+    <Image
+      src={`/img/tide/i-${name}.webp`}
+      alt=""
+      width={size}
+      height={size}
+      loading="lazy"
+      className="shrink-0"
+    />
   )
 }
 
@@ -48,165 +66,161 @@ export default function HomePage() {
     <>
       <GameJsonLd />
 
-      {/* Hero: sky above, sand below, like the game's own horizon */}
-      <section
-        className="relative overflow-hidden"
-        style={{
-          background: 'linear-gradient(180deg, #8fe5f7 0%, #c6f0f9 38%, #ffeacb 72%, #fff6e6 100%)',
-        }}
-      >
-        <Container className="grid items-center gap-12 pt-14 pb-20 lg:grid-cols-[1.05fr_1fr] lg:pt-20 lg:pb-24">
-          <div className="max-w-xl">
-            <h1 className="text-navy text-5xl leading-[1.02] font-bold sm:text-6xl lg:text-7xl">
-              A fox, five coasts, one tap.
-            </h1>
-            <p className="text-navy/85 mt-6 text-lg leading-relaxed sm:text-xl">
-              Tap groups of matching pieces to reach each level&apos;s score target before your
-              moves run out. A fox travels the coast with you, and every win brings color back to
-              the shore.
-            </p>
-            <ComingSoon className="mt-8" />
-          </div>
-
-          <div className="relative mx-auto flex items-end justify-center gap-4 sm:gap-6">
-            <PhoneFrame
-              src="/img/map-world-1.webp"
-              alt={coasts[0]?.mapAlt ?? 'Arrival Cove map screen'}
-              width={210}
-              className="translate-y-8 -rotate-3 sm:translate-y-10"
-            />
-            <PhoneFrame
-              src="/img/home-world-1.webp"
-              alt="Shorepop home screen at Arrival Cove: the fox on the coast, 570 coins, 18 stars, three lives, the daily challenge card and a Play button for level 7."
-              width={250}
-              priority
-              className="z-10"
-            />
-          </div>
-        </Container>
-      </section>
-
-      {/* Five coasts: each panel sits in its own sky */}
-      <section aria-labelledby="coasts-heading" className="pt-16">
-        <Container>
-          <h2 id="coasts-heading" className="text-navy text-3xl font-semibold sm:text-4xl">
-            From the coast sketchbook.
-          </h2>
-          <p className="text-navy/80 mt-3 max-w-2xl text-lg">
-            Early coast artwork from Shorepop&apos;s development. These images and the preview
-            screens on this page show an earlier build; the current game has updated names, art and
-            controls. Follow the fox through 300 puzzles across five coasts.
-          </p>
-        </Container>
-        <div className="coast-scroll mt-8 flex gap-4 overflow-x-auto px-5 pb-6 sm:px-8 xl:mx-auto xl:grid xl:max-w-[88rem] xl:grid-cols-5 xl:overflow-visible">
-          {coasts.map((c) => (
-            <figure
-              key={c.slug}
-              className="shadow-lift w-[78vw] max-w-[360px] shrink-0 overflow-hidden rounded-2xl xl:w-auto xl:max-w-none"
-              style={{ background: c.sky, color: c.ink }}
-            >
-              <Image
-                src={`/img/${c.slug}.webp`}
-                alt={`${c.name}, coast ${c.number} of 5: ${c.light}.`}
-                width={720}
-                height={650}
-                className="block h-auto w-full"
-                sizes="(max-width: 640px) 78vw, (max-width: 1280px) 360px, 20vw"
-              />
-              <figcaption className="px-5 pt-3 pb-4">
-                <span className="font-display text-xl font-semibold">
-                  {c.number}. {c.name}
-                </span>
-                <span className="block text-sm opacity-80">{c.light}</span>
-              </figcaption>
-            </figure>
-          ))}
-        </div>
-      </section>
-
-      {/* How it plays */}
-      <section aria-labelledby="play-heading" className="pt-16">
-        <Container className="grid gap-12 lg:grid-cols-[1fr_auto] lg:items-center">
-          <div className="max-w-2xl space-y-8">
-            <h2 id="play-heading" className="text-navy text-3xl font-semibold sm:text-4xl">
-              How it plays
-            </h2>
-            <div className="text-navy/85 space-y-5 text-lg leading-relaxed">
-              <p>
-                Bigger groups pay far more than small ones, and every move you did not need is added
-                to your score at the end, so the move you finish on decides how many stars you keep.
-              </p>
-              <p>
-                Build rockets, bombs and prisms from clever matches, then set them off together.
-                Crates and ice change how you plan and pay off when you clear them. When the board
-                needs a fresh angle, hold Breeze and slide the pieces the way you want.
-              </p>
-              <p>
-                Every win splashes color back onto the next stretch of coast. Every ten levels,
-                spend stars to relight a new spot on the shore.
-              </p>
-              <p className="text-navy font-bold">
-                Advertising and optional in-app purchases are being introduced. Availability varies
-                by platform and game version.
-              </p>
+      <section className="hero">
+        <Container className="hero-grid">
+          <div className="stage">
+            <div className="stage-back" />
+            <div className="stage-phone">
+              <HeroFilm />
             </div>
+            <div className="stage-front" />
           </div>
-          <div className="flex justify-center gap-4 sm:gap-6">
-            <PhoneFrame
-              src="/img/map-world-3.webp"
-              alt={coasts[2]?.mapAlt ?? 'Sunset Market map screen'}
-              width={200}
-              className="translate-y-6 rotate-2"
-            />
-            <PhoneFrame
-              src="/img/map-world-5.webp"
-              alt={coasts[4]?.mapAlt ?? 'Lantern Harbor map screen'}
-              width={200}
-              className="-rotate-2"
-            />
+          <div className="hero-words">
+            <h1 className="headline">
+              Circle the treasure. <span className="text-gold">Cross your wake.</span>
+            </h1>
+            <p className="mt-4 max-w-md text-lg leading-snug sm:text-xl">
+              Steer your boat with one thumb. Close the loop, and everything inside is yours.
+            </p>
+            <PlayButton className="mt-6">Get it on Google Play</PlayButton>
+            <p className="text-foam mt-3 text-base">
+              Free to play. Includes ads and{' '}
+              <span className="whitespace-nowrap">in-app purchases.</span>
+            </p>
+            <p className="mt-4 text-base">
+              {siteConfig.iphoneOut ? (
+                <>
+                  Also on iPhone and iPad:{' '}
+                  <a href={siteConfig.appStoreUrl} className="light-link">
+                    {siteConfig.appStoreName}
+                  </a>
+                </>
+              ) : (
+                <>
+                  On iPhone, the boat game comes with version 1.5.0.{' '}
+                  <a href="/support#iphone" className="light-link whitespace-nowrap">
+                    About the iPhone version
+                  </a>
+                </>
+              )}
+            </p>
           </div>
         </Container>
       </section>
 
-      {/* What you get */}
-      <section aria-labelledby="get-heading" className="pt-16">
+      <div className="rope" />
+
+      <Band
+        tone="lagoon"
+        wide={{ src: '/img/tide/loop-wide.webp', width: 1840, height: 1039 }}
+        tall={{ src: '/img/tide/loop-tall.webp', width: 1000, height: 1031 }}
+        alt="A blue sailing ship closes its golden rope around powder kegs, crystals, chests and crowns."
+      >
+        <h2 className="text-4xl leading-tight sm:text-5xl">One loop, one haul</h2>
+        <ol className="mt-6 space-y-4">
+          {steps.map((s) => (
+            <li key={s.icon} className="flex items-center gap-4 text-xl leading-snug font-bold">
+              <GameIcon name={s.icon} />
+              {s.text}
+            </li>
+          ))}
+        </ol>
+        <p className="mt-6 max-w-[19rem] text-lg leading-snug">
+          The fuller the loop, the more it pays: up to <strong className="text-gold">12×</strong>{' '}
+          for ten or more.
+        </p>
+      </Band>
+
+      <div className="rope" />
+
+      <section className="bg-abyss py-14 text-white sm:py-20">
         <Container>
-          <div className="bg-cream rounded-3xl px-6 py-10 sm:px-10">
-            <h2 id="get-heading" className="text-navy text-3xl font-semibold sm:text-4xl">
-              What you get
-            </h2>
-            <ul className="text-navy/90 mt-6 grid gap-x-10 gap-y-3 text-lg sm:grid-cols-2">
-              {features.map((f) => (
-                <li key={f} className="flex gap-3">
-                  <span
-                    aria-hidden="true"
-                    className="bg-coral mt-[0.55rem] h-2.5 w-2.5 shrink-0 rounded-full"
-                  />
-                  <span>{f}</span>
-                </li>
-              ))}
-            </ul>
+          <div className="max-w-2xl">
+            <h2 className="text-4xl leading-tight sm:text-5xl">You see every danger coming</h2>
+            <p className="text-foam mt-3 text-lg leading-snug sm:text-xl">
+              First the mark, then the strike. Turn in time and the haul is still yours.
+            </p>
           </div>
+          <ul className="mt-8 grid grid-cols-2 gap-x-4 gap-y-7 md:grid-cols-4 md:gap-x-6">
+            {reefs.map((r) => (
+              <li key={r.name}>
+                <Image
+                  src={r.src}
+                  alt={r.alt}
+                  width={480}
+                  height={480}
+                  loading="lazy"
+                  className="gold-rim block h-auto w-full"
+                />
+                <h3 className="text-gold mt-3 text-xl leading-tight">{r.name}</h3>
+                <p className="mt-1 text-base leading-snug">{r.text}</p>
+              </li>
+            ))}
+          </ul>
         </Container>
       </section>
 
-      {/* Closing */}
-      <section aria-labelledby="soon-heading" className="pt-16">
-        <Container className="flex flex-col items-start gap-6 sm:flex-row sm:items-center sm:gap-10">
-          <Image
-            src="/img/icon-512.webp"
-            alt="The Shorepop app icon: a smiling orange fox on a sunny coast above the Shorepop name."
-            width={128}
-            height={128}
-            className="shadow-lift rounded-[28px]"
+      <div className="rope" />
+
+      <Band
+        tone="storm"
+        side="left"
+        wide={{ src: '/img/tide/boss-wide.webp', width: 1700, height: 1253 }}
+        tall={{ src: '/img/tide/boss-tall.webp', width: 1000, height: 1271 }}
+        alt="The Golden Galleon inside a closed rope under the words Galleon cracked. Pink lanes on the water show where its cannons will fire."
+      >
+        <h2 className="text-4xl leading-tight sm:text-5xl">Then the Golden Galleon turns up</h2>
+        <p className="mt-4 text-xl leading-snug">
+          Read its cannon lanes, slip between them and rope it again and again until it cracks.
+        </p>
+      </Band>
+
+      <div className="rope" />
+
+      <Band
+        tone="harbor"
+        wide={{ src: '/img/tide/harbor.webp', width: 1400, height: 1405 }}
+        tall={{ src: '/img/tide/harbor.webp', width: 1400, height: 1405 }}
+        alt="The harbor: a wooden dock with an open treasure chest under the Shorepop sign, and a blue three-masted ship in front of it."
+      >
+        <h2 className="text-4xl leading-tight sm:text-5xl">Come home to your harbor</h2>
+        <ul className="mt-6 space-y-4">
+          {harbor.map((h) => (
+            <li key={h.icon} className="flex items-center gap-4">
+              <GameIcon name={h.icon} />
+              <span>
+                <strong className="font-display block text-xl leading-tight font-semibold">
+                  {h.name}
+                </strong>
+                <span className="text-lg leading-snug">{h.text}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Band>
+
+      <section className="closing">
+        <picture>
+          <source
+            media="(min-width: 768px)"
+            srcSet="/img/tide/closing-wide.webp"
+            width={1680}
+            height={820}
           />
-          <div>
-            <h2 id="soon-heading" className="text-navy text-3xl font-semibold sm:text-4xl">
-              Almost at the shore.
-            </h2>
-            <ComingSoon className="mt-4" />
-          </div>
-        </Container>
+          <img
+            src="/img/tide/closing-tall.webp"
+            width={1000}
+            height={1556}
+            alt="Shorepop Tide Lasso key art: a captain in a red and white speedboat ropes treasure chests while a shark closes in."
+            loading="lazy"
+            decoding="async"
+            className="closing-picture"
+          />
+        </picture>
+        <div className="closing-words">
+          <h2 className="text-3xl leading-tight sm:text-4xl">One reef takes about a minute</h2>
+          <PlayButton className="mt-5">Get it on Google Play</PlayButton>
+        </div>
       </section>
     </>
   )
