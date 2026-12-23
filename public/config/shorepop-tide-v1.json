@@ -64,5 +64,8 @@
       "rev_unit_pct": 100,
       "rev_unit_d0_cap": 1
     }
-  }
+  },
+  "tl_first_loop": true,
+  "tl_loss_help": true,
+  "tl_loss_help_holdout_pct": 10
 }
