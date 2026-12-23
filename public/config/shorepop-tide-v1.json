@@ -46,7 +46,7 @@
   },
   "meta_sdk_launch_pct": 100,
   "campaign_objectives": {},
-  "studio_device_hashes": [],
+  "studio_device_hashes": ["e007108afe51bc2dcdbdf9ee623f3a225e6ea5b41353007078b73eec78593667"],
   "telemetry": {
     "rev_pulse": {
       "pulse_gate_on": 1,
