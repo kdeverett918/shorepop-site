@@ -478,6 +478,7 @@ await CaseAsync("google (fake API): product states, quantity, test purchases, su
     await RejectsAsync(422, "quantity_not_one", () => service.ValidateAsync("g1", G("gg.shorepop.gems.80", "tok-q2"), default));
     await RejectsAsync(422, "product_mismatch", () => service.ValidateAsync("g1", G("gg.shorepop.gems.2800", "tok-ok"), default));
     await RejectsAsync(422, "purchase_not_found", () => service.ValidateAsync("g1", G("gg.shorepop.gems.80", "tok-unknown"), default));
+    // This reply does not say that the order is unused, so there is nothing to wait for.
     await RejectsAsync(409, "transaction_owned_by_another_player", () => service.ValidateAsync("g2", G("gg.shorepop.gems.80", "tok-ok"), default));
     google.Products["tok-noads"] = """{"productLineItem":[{"productId":"gg.shorepop.noads"}],"purchaseStateContext":{"purchaseState":"PURCHASED"}}""";
     await service.ValidateAsync("g1", G("gg.shorepop.noads", "tok-noads"), default);
@@ -586,6 +587,7 @@ PostgresStoreTests.Run(Case);
 RevenueProofTests.Run(Case);
 RevenueProofBindingTests.Run(Case);
 await HardeningTests.RunAsync(Case, CaseAsync);
+await GoogleHandoverTests.RunAsync(CaseAsync);
 
 try { File.Delete(dbPath); File.Delete(dbPath + "-wal"); File.Delete(dbPath + "-shm"); } catch (IOException) { }
 Console.WriteLine($"RESULT passed={passed} failed={failed}");

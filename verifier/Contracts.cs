@@ -67,6 +67,15 @@ public sealed class ValidatedNativePurchase
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool TestOrder { get; set; }
+    /// <summary>True when the store confirmed this purchase has been consumed (WO-20261212-594).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Consumed { get; set; }
+    /// <summary>True when the store explicitly supplied consumption state for this verdict (WO-20261212-594).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ConsumptionStateKnown { get; set; }
+    /// <summary>True when an unconsumed Play order was moved from a previous anonymous id after reinstall (WO-20261212-594).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HandedOver { get; set; }
 }
 
 /// <summary>Body of POST /v1/purchases/finish for Google Play server acknowledge/consume with re-read recovery (WO-20261120-650).</summary>
@@ -142,6 +151,7 @@ public sealed class VerifierRefusal(int status, string code) : Exception(code)
 /// <summary>
 /// What a store check proved before player binding. SignedDateUnixMs is Apple's signed date or,
 /// for Google's authenticated API, the server's request-start observation time. It is never an analytics purchase timestamp.
+/// HandoverHeld is this lookup's doubt about moving a Google order to another player. It is never stored.
 /// </summary>
 public sealed record StoreVerdict(
     string Store, string ApplicationId, string ProductId, string TransactionId,
@@ -150,7 +160,8 @@ public sealed record StoreVerdict(
     string? AppAccountToken = null,
     bool RevenueVerified = false, long GrossRevenueMicros = 0, string RevenueCurrency = "",
     string RevenueTransactionId = "", long RevenuePurchasedAtUnixMs = 0, bool RevenueRefunded = false,
-    bool TestOrder = false, bool AutoRenewing = false);
+    bool TestOrder = false, bool AutoRenewing = false,
+    bool Consumed = false, bool ConsumptionStateKnown = false, bool HandoverHeld = false);
 
 internal static class RevenueValues
 {

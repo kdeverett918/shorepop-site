@@ -39,7 +39,7 @@ provider data. Never delete claims/acks or reset the ledger to fulfill a privacy
 
 | Product type | Products | Rule |
 |---|---|---|
-| Consumable | `gg.shorepop.gems.*`, `gg.shorepop.coins.*`, `lives.refill`, `abilities.bundle`, `welcome`, `shellbank` | **Single owner.** The first player to validate owns it; others get 409 `transaction_owned_by_another_player`. Apple only: while the owner has **not acked** (`POST /v1/purchases/ack`), ownership may move: to the token-matched player at any time, to anyone 24 h after the last claim. Once acked it never moves. Google consumables never move. |
+| Consumable | `gg.shorepop.gems.*`, `gg.shorepop.coins.*`, `lives.refill`, `abilities.bundle`, `welcome`, `shellbank` | **Single owner.** The first player to validate owns it; others get 409 `transaction_owned_by_another_player`. Apple only: while the owner has **not acked** (`POST /v1/purchases/ack`), ownership may move: to the token-matched player at any time, to anyone 24 h after the last claim. Once acked it never moves. Google: an unacked, unconsumed, unrefunded order may move once, see below. |
 | Non-consumable | `gg.shorepop.noads`, `gg.shorepop.starter` | **Follows the store account, bounded.** Up to 5 distinct players per original transaction (`claimant_limit_reached` beyond). If the verified JWS carries an `appAccountToken`, a new player must match it or present a restore. |
 | Subscription | `gg.shorepop.pass.monthly` | Same as non-consumable; renewals share the original transaction's claimant set and cap. |
 
@@ -75,6 +75,31 @@ A takeover removes the previous owner's claim (it drops out of their reconcile) 
 `transfers` table with the reason (`app_account_token`, `unacked_24h_mismatch` or `unacked_24h`). After an ack, the owner stays
 single (409 for everyone else). **Clients must ack right after their durable commit and retry the ack until
 it succeeds**: an owner that granted but never acked can lose the transaction to any player 24 h after the last claim.
+
+### Consumable handover (Google)
+
+A payer who reinstalls before the order was consumed comes back as a new anonymous player. That player may take
+the order over once 15 minutes have passed since the last claim, when Google says it is purchased and not yet
+consumed (reason `google_unconsumed_reinstall`). The consumption state is read from `purchases.productsv2`,
+`productLineItem[].productOfferDetails.consumptionState`; without it the order stays where it is. Google cannot say
+whether the first player's save already holds the goods, so three limits apply inside the claim's own transaction.
+Each answers 409 `transaction_owned_by_another_player`:
+
+- **once per order.** `purchases.handed_over` is set with the move and never cleared, so an order reaches at most two players.
+- **never after an ack.** The client acks a Google consumable right after its durable commit, from memory (a purchase
+  token is a credential and is never saved). Game version 68 and earlier do not send it.
+- **never after a refund,** including one recorded earlier that Google no longer reports, and one paid back without
+  revoking the purchase (`orders.get` state `REFUNDED`).
+
+The older `purchases.products` (v1) reply, asked for `purchaseType`, can only hold a handover back: 409 for as long as it
+calls the order cancelled, pending or consumed. It never marks a refund, nothing about it is stored, and a handover does
+not need it to answer.
+
+Inside the 15 minutes, an order that none of these rules refuses answers 409 `transaction_held`: ask again later. The game
+shows "Checking your payment" for it and for `purchase_pending`, and asks again. Versions up to 1.4.1 read every 409 as
+final, so the status must stay 409.
+
+The current owner may always ask again. A handed-over order reports `HandedOver: true` and no revenue.
 
 ### Entitlements (non-consumable, subscription)
 
@@ -128,7 +153,7 @@ Errors are returned as `{"Code":"..."}`:
 | 400 | `malformed_json`, `body_required` |
 | 401 | `authentication_required` |
 | 404 | `transaction_not_found` (ack for a transaction the verifier has not seen) |
-| 409 | `transaction_owned_by_another_player` (consumable owned by another player; also ack by a non-claimant), `app_account_token_mismatch` (token-bound entitlement, no restore proof), `claimant_limit_reached` (6th player on one entitlement), `purchase_pending` (Google) |
+| 409 | `transaction_owned_by_another_player` (consumable owned by another player; also ack by a non-claimant), `app_account_token_mismatch` (token-bound entitlement, no restore proof), `claimant_limit_reached` (6th player on one entitlement). Not final, ask again later: `transaction_held` (Google, within 15 minutes of another player's claim), `purchase_pending` (Google) |
 | 422 | `unknown_store`, `application_mismatch`, `unknown_product`, `transaction_missing`, `apple_signed_transaction_required`, `apple_signature_invalid`, `bundle_mismatch`, `product_mismatch`, `transaction_mismatch`, `quantity_not_one`, `environment_not_allowed`, `type_mismatch`, `expiry_missing`, `purchase_not_found`, `line_items_invalid`, `purchase_state_unknown` |
 | 429 | Rate limit: 20 requests per minute per player, 32 concurrent requests per server |
 | 503 | `verifier_unconfigured`, `google_validation_not_configured`, `authentication_keys_unavailable`, `apple_server_api_unavailable`, `apple_server_response_unverifiable`, `storage_unavailable`, `stored_transaction_unverifiable` |
@@ -201,7 +226,7 @@ OCSP revocation of Apple's signing certificates is **not** checked. Apple's libr
 - If `GOOGLE_PLAY_SA_JSON` is unset, every Google request answers **503
   `google_validation_not_configured`** (fail closed). Check current provider access rather than historical transfer notes.
 - One-time products: `PURCHASED` is accepted, `CANCELLED` is returned with `Refunded=true`, and
-  `PENDING` answers 409.
+  `PENDING` answers 409 `purchase_pending`.
 - Subscriptions: `expiryTime` becomes `PurchasedPeriodExpiryUtcTicks`. A revoked subscription appears as
   expired.
 - A `testPurchase` or `testPurchaseContext` sets `Environment = "LicenseTest"`.

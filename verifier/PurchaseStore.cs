@@ -9,7 +9,8 @@ public sealed record PurchaseRecord(
     bool Refunded, long PurchasedPeriodExpiryUtcTicks, string? OriginalRef, string? SignedPayload, long SignedDateUnixMs,
     bool RevenueVerified = false, long GrossRevenueMicros = 0, string RevenueCurrency = "",
     string RevenueTransactionId = "", long RevenuePurchasedAtUnixMs = 0, bool RevenueRefunded = false,
-    string RefundedRevenueOrderIdsJson = "[]", bool TestOrder = false);
+    string RefundedRevenueOrderIdsJson = "[]", bool TestOrder = false, bool HandedOver = false,
+    DateTimeOffset? HandedOverUtc = null);
 
 /// <summary>One player's claim on one transaction.</summary>
 public sealed record ClaimInfo(string PlayerId, DateTimeOffset BoundUtc, DateTimeOffset? AckedUtc);
@@ -17,9 +18,11 @@ public sealed record ClaimInfo(string PlayerId, DateTimeOffset BoundUtc, DateTim
 /// <summary>
 /// What the store knows when a claim is decided, read inside the same atomic step that applies the decision.
 /// The group is every transaction sharing the incoming record's original transaction (OriginalRef, else its id).
+/// Refunded (revoked, or paid back without revocation) and HandedOver are the stored row's marks from before this request.
 /// </summary>
 public sealed record ClaimContext(
-    bool Exists, IReadOnlyList<ClaimInfo> TransactionClaims, IReadOnlyList<string> GroupClaimants, long GroupLatestSignedDateMs);
+    bool Exists, IReadOnlyList<ClaimInfo> TransactionClaims, IReadOnlyList<string> GroupClaimants, long GroupLatestSignedDateMs,
+    bool Refunded, bool HandedOver);
 
 public enum ClaimAction { Claim, Transfer, Refuse }
 
@@ -27,10 +30,10 @@ public enum ClaimAction { Claim, Transfer, Refuse }
 /// Claim: add the requester as a claimant (no-op when already one). Transfer: the requester replaces every
 /// other claimant of this transaction and the move is logged. Refuse: nothing is written.
 /// </summary>
-public sealed record ClaimDecision(ClaimAction Action, string? RefusalCode = null, string? Reason = null)
+public sealed record ClaimDecision(ClaimAction Action, string? RefusalCode = null, string? Reason = null, bool MarkHandedOver = false)
 {
     public static readonly ClaimDecision Claimed = new(ClaimAction.Claim);
-    public static ClaimDecision Transferred(string reason) => new(ClaimAction.Transfer, null, reason);
+    public static ClaimDecision Transferred(string reason, bool markHandedOver = false) => new(ClaimAction.Transfer, null, reason, markHandedOver);
     public static ClaimDecision Refused(string code) => new(ClaimAction.Refuse, code);
 }
 
@@ -127,6 +130,8 @@ internal static class StoreRules
                 RevenueRefunded = false,
                 RefundedRevenueOrderIdsJson = "[]",
                 TestOrder = true,
+                HandedOver = existing.HandedOver || incoming.HandedOver,
+                HandedOverUtc = existing.HandedOverUtc ?? incoming.HandedOverUtc,
             };
         }
         // Reconciliation may temporarily lack order economics. Keep previously verified economics,
@@ -158,6 +163,8 @@ internal static class StoreRules
             RevenueRefunded = selectedRevenueOrder.Length > 0 && refundedRevenueOrders.Contains(selectedRevenueOrder),
             RefundedRevenueOrderIdsJson = JsonSerializer.Serialize(refundedRevenueOrders.Order(StringComparer.Ordinal)),
             TestOrder = false,
+            HandedOver = existing.HandedOver || incoming.HandedOver,
+            HandedOverUtc = existing.HandedOverUtc ?? incoming.HandedOverUtc,
         };
     }
 
@@ -211,9 +218,13 @@ public sealed class InMemoryPurchaseStore : IPurchaseStore
             var groupClaimants = groupRows.SelectMany(r => claims[r.Key]).Select(c => c.PlayerId).Distinct().ToList();
             long latest = groupRows.Select(r => r.Value.SignedDateUnixMs).DefaultIfEmpty(0).Max();
             var previous = current.Select(c => c.PlayerId).ToList();
-            var decision = decide(new ClaimContext(exists, current.Select(c => c.Info).ToList(), groupClaimants, latest));
+            var decision = decide(new ClaimContext(exists, current.Select(c => c.Info).ToList(), groupClaimants, latest,
+                existing is { Refunded: true } or { RevenueRefunded: true }, existing?.HandedOver == true));
             if (decision.Action == ClaimAction.Refuse) return new BindResult(decision, previous);
-            rows[key] = exists ? StoreRules.Merge(existing!, record) : record;
+            var row = exists ? StoreRules.Merge(existing!, record) : record;
+            if (decision.Action == ClaimAction.Transfer && (decision.MarkHandedOver || record.Store == ShorepopCatalog.GoogleStore))
+                row = row with { HandedOver = true, HandedOverUtc = row.HandedOverUtc ?? now };
+            rows[key] = row;
             claims[key] = current;
             if (decision.Action == ClaimAction.Transfer)
             {
@@ -422,6 +433,8 @@ public sealed class SqlitePurchaseStore : IPurchaseStore
             ("revenue_refunded", "INTEGER NOT NULL DEFAULT 0"),
             ("refunded_revenue_order_ids_json", "TEXT NOT NULL DEFAULT '[]'"),
             ("test_order", "INTEGER NOT NULL DEFAULT 0"),
+            ("handed_over", "INTEGER NOT NULL DEFAULT 0"),
+            ("handed_over_utc", "TEXT NULL"),
         })
         {
             using var info = connection.CreateCommand();
@@ -486,20 +499,24 @@ public sealed class SqlitePurchaseStore : IPurchaseStore
                 latest = Convert.ToInt64(command.ExecuteScalar());
             }
             var previous = current.Select(c => c.PlayerId).ToList();
-            var decision = decide(new ClaimContext(existing != null, current, groupClaimants.Distinct().ToList(), latest));
+            var decision = decide(new ClaimContext(existing != null, current, groupClaimants.Distinct().ToList(), latest,
+                existing is { Refunded: true } or { RevenueRefunded: true }, existing?.HandedOver == true));
             if (decision.Action == ClaimAction.Refuse) { tx.Commit(); return new BindResult(decision, previous); }
 
             var row = existing == null ? record : StoreRules.Merge(existing, record);
+            if (decision.Action == ClaimAction.Transfer && (decision.MarkHandedOver || record.Store == ShorepopCatalog.GoogleStore))
+                row = row with { HandedOver = true, HandedOverUtc = row.HandedOverUtc ?? now };
             string stamp = Stamp(now);
             Execute(connection, tx, """
                 INSERT INTO purchases(store, app_id, transaction_id, player_id, product_id, environment, refunded, expiry_ticks,
                   original_ref, signed_payload, signed_date_ms, created_utc, updated_utc,
-                  revenue_verified, gross_revenue_micros, revenue_currency, revenue_transaction_id, revenue_purchased_at_ms, revenue_refunded, refunded_revenue_order_ids_json, test_order)
-                VALUES($s,$a,$t,$p,$prod,$env,$ref,$exp,$orig,$payload,$sd,$now,$now,$rv,$gross,$cur,$rt,$rp,$rr,$rh,$to)
+                  revenue_verified, gross_revenue_micros, revenue_currency, revenue_transaction_id, revenue_purchased_at_ms, revenue_refunded, refunded_revenue_order_ids_json, test_order, handed_over, handed_over_utc)
+                VALUES($s,$a,$t,$p,$prod,$env,$ref,$exp,$orig,$payload,$sd,$now,$now,$rv,$gross,$cur,$rt,$rp,$rr,$rh,$to,$ho,$hou)
                 ON CONFLICT(store, app_id, transaction_id) DO UPDATE SET environment=$env, refunded=$ref, expiry_ticks=$exp,
                   original_ref=$orig, signed_payload=$payload, signed_date_ms=$sd, updated_utc=$now,
                   revenue_verified=$rv, gross_revenue_micros=$gross, revenue_currency=$cur,
-                  revenue_transaction_id=$rt, revenue_purchased_at_ms=$rp, revenue_refunded=$rr, refunded_revenue_order_ids_json=$rh, test_order=$to
+                  revenue_transaction_id=$rt, revenue_purchased_at_ms=$rp, revenue_refunded=$rr, refunded_revenue_order_ids_json=$rh, test_order=$to,
+                  handed_over=$ho, handed_over_utc=COALESCE(handed_over_utc, $hou)
                 """,
                 ("$s", row.Store), ("$a", row.ApplicationId), ("$t", row.TransactionId), ("$p", row.PlayerId), ("$prod", row.ProductId),
                 ("$env", row.Environment), ("$ref", row.Refunded ? 1 : 0), ("$exp", row.PurchasedPeriodExpiryUtcTicks),
@@ -507,7 +524,8 @@ public sealed class SqlitePurchaseStore : IPurchaseStore
                 ("$sd", row.SignedDateUnixMs), ("$now", stamp), ("$rv", row.RevenueVerified ? 1 : 0),
                 ("$gross", row.GrossRevenueMicros), ("$cur", row.RevenueCurrency),
                 ("$rt", row.RevenueTransactionId), ("$rp", row.RevenuePurchasedAtUnixMs), ("$rr", row.RevenueRefunded ? 1 : 0),
-                ("$rh", row.RefundedRevenueOrderIdsJson), ("$to", row.TestOrder ? 1 : 0));
+                ("$rh", row.RefundedRevenueOrderIdsJson), ("$to", row.TestOrder ? 1 : 0),
+                ("$ho", row.HandedOver ? 1 : 0), ("$hou", row.HandedOverUtc.HasValue ? Stamp(row.HandedOverUtc.Value) : (object)DBNull.Value));
             if (decision.Action == ClaimAction.Transfer)
             {
                 foreach (var gone in current.Where(c => c.PlayerId != record.PlayerId))
@@ -813,7 +831,7 @@ public sealed class SqlitePurchaseStore : IPurchaseStore
         using var command = connection.CreateCommand();
         command.Transaction = tx;
         command.CommandText = "SELECT store, app_id, transaction_id, player_id, product_id, environment, refunded, expiry_ticks, original_ref, signed_payload, signed_date_ms, " +
-            "revenue_verified, gross_revenue_micros, revenue_currency, revenue_transaction_id, revenue_purchased_at_ms, revenue_refunded, refunded_revenue_order_ids_json, test_order FROM purchases " + where;
+            "revenue_verified, gross_revenue_micros, revenue_currency, revenue_transaction_id, revenue_purchased_at_ms, revenue_refunded, refunded_revenue_order_ids_json, test_order, handed_over, handed_over_utc FROM purchases " + where;
         foreach (var (name, value) in args) command.Parameters.AddWithValue(name, value);
         using var reader = command.ExecuteReader();
         var list = new List<PurchaseRecord>();
@@ -822,7 +840,8 @@ public sealed class SqlitePurchaseStore : IPurchaseStore
                 reader.GetString(5), reader.GetInt64(6) != 0, reader.GetInt64(7), reader.IsDBNull(8) ? null : reader.GetString(8),
                 reader.IsDBNull(9) ? null : reader.GetString(9), reader.GetInt64(10), reader.GetInt64(11) != 0,
                 reader.GetInt64(12), reader.GetString(13), reader.GetString(14), reader.GetInt64(15), reader.GetInt64(16) != 0,
-                reader.GetString(17), reader.GetInt64(18) != 0));
+                reader.GetString(17), reader.GetInt64(18) != 0, reader.GetInt64(19) != 0,
+                reader.IsDBNull(20) ? null : ParseStamp(reader.GetString(20))));
         return list;
     }
 

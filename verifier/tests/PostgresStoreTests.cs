@@ -179,6 +179,14 @@ internal static class PostgresStoreTests
                 Expect(store.Claims(Store, app, "process-ack").Single().AckedUtc == Now, "concurrent ack");
                 Expect(store.Subscription("process-subscriber", Store, app) == (1, 5000), "concurrent revision increments");
             });
+            test("postgres: four independent processes with changing players move a Google order once", () =>
+            {
+                var store = New();
+                store.Bind(Record(app, "process-handover", "handover-owner"), Now, _ => ClaimDecision.Claimed);
+                Workers(app, "handover");
+                var move = store.Transfers(Store, app, "process-handover").Single();
+                Expect(move.FromPlayer == "handover-owner" && store.Claims(Store, app, "process-handover").Single().PlayerId == move.ToPlayer, "concurrent handover");
+            });
             test("postgres: acknowledgment racing with ownership recovery never transfers an acknowledged claim", () =>
             {
                 var store = New();
@@ -269,6 +277,14 @@ internal static class PostgresStoreTests
                         store.Bind(Record(app, "process-transfer-ack", "race-b"), Now, context =>
                             context.TransactionClaims.Any(c => c.PlayerId != "race-b" && c.AckedUtc != null)
                                 ? ClaimDecision.Refused("already_granted") : ClaimDecision.Transferred("recovery"));
+                }
+                else if (mode == "handover")
+                {
+                    // Each turn is past the hold of the one before, so only the per-order limit can stop a second move.
+                    var at = Now + (turn + 1) * (PurchaseService.GooglePlayReclaimAfter + TimeSpan.FromMinutes(1));
+                    var verdict = new StoreVerdict(ShorepopCatalog.GoogleStore, app, "gg.shorepop.gems.80", "process-handover", "Production", false, 0, null, null, 100,
+                        ProductKind.Consumable, Consumed: false, ConsumptionStateKnown: true);
+                    store.Bind(Record(app, "process-handover", player), at, context => PurchaseService.Decide(context, player, verdict, at, allowTransfer: true));
                 }
                 else return 2;
             }

@@ -304,32 +304,33 @@ public static class GooglePlayInterpreter
         var purchaseType = ClassifyPurchaseType(body);
         bool isTest = hasTestContext || purchaseType == GooglePurchaseType.Test;
         string environment = isTest ? "LicenseTest" : "Production";
+        bool consumptionKnown = TryReadConsumptionState(item, out bool consumed);
         return new StoreVerdict(ShorepopCatalog.GoogleStore, packageName, productId, token, environment, refunded, 0, null, null, 0,
-            ShorepopCatalog.CatalogKind(productId), TestOrder: isTest);
+            ShorepopCatalog.CatalogKind(productId), TestOrder: isTest,
+            Consumed: consumed, ConsumptionStateKnown: consumptionKnown);
     }
 
-    /// <summary>Interprets Play v1 purchases.products.get responses with strict purchaseType classification (WO-20261020-14).</summary>
-    public static StoreVerdict LegacyProduct(JsonElement body, string packageName, string productId, string token)
+    /// <summary>
+    /// Consumption state of one productsv2 line item. Google reports it as text in productOfferDetails (WO-20261212-594).
+    /// True only when Play said consumed or yet to be consumed.
+    /// </summary>
+    public static bool TryReadConsumptionState(JsonElement lineItem, out bool consumed)
     {
-        if (body.ValueKind != JsonValueKind.Object) throw new VerifierRefusal(422, "purchase_state_unknown");
-        string returnedProduct = Text(body, "productId");
-        if (returnedProduct.Length > 0 && returnedProduct != productId) throw new VerifierRefusal(422, "product_mismatch");
-        if (body.TryGetProperty("quantity", out var q) && (q.ValueKind != JsonValueKind.Number || !q.TryGetInt32(out int count) || count != 1))
-            throw new VerifierRefusal(422, "quantity_not_one");
-        if (!body.TryGetProperty("purchaseState", out var ps) || ps.ValueKind != JsonValueKind.Number || !ps.TryGetInt32(out int state))
-            throw new VerifierRefusal(422, "purchase_state_unknown");
-        bool refunded = state switch
-        {
-            0 => false,
-            1 => true,
-            2 => throw new VerifierRefusal(409, "purchase_pending"),
-            _ => throw new VerifierRefusal(422, "purchase_state_unknown"),
-        };
-        var purchaseType = ClassifyPurchaseType(body);
-        bool isTest = purchaseType == GooglePurchaseType.Test;
-        string environment = isTest ? "LicenseTest" : "Production";
-        return new StoreVerdict(ShorepopCatalog.GoogleStore, packageName, productId, token, environment, refunded, 0, null, null, 0,
-            ShorepopCatalog.CatalogKind(productId), TestOrder: isTest);
+        string state = lineItem.ValueKind == JsonValueKind.Object && lineItem.TryGetProperty("productOfferDetails", out var offer)
+            ? Text(offer, "consumptionState") : "";
+        consumed = state == "CONSUMPTION_STATE_CONSUMED";
+        return consumed || state == "CONSUMPTION_STATE_YET_TO_BE_CONSUMED";
+    }
+
+    /// <summary>
+    /// Whether the older v1 reply disputes that an order is purchased and unused (WO-20261212-594). It can only hold
+    /// back a handover until it agrees. A missing or unreadable field is no answer, so an outage holds nothing.
+    /// </summary>
+    public static bool LegacyHoldsHandover(JsonElement body)
+    {
+        static bool NotZero(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int value) && value != 0;
+        return body.ValueKind == JsonValueKind.Object && (NotZero(body, "purchaseState") || NotZero(body, "consumptionState"));
     }
 
     public static StoreVerdict Subscription(JsonElement body, string packageName, string productId, string token)
@@ -435,7 +436,7 @@ public static class GooglePlayInterpreter
 
             if (kind == ProductKind.Consumable)
             {
-                if (!IsConsumed(body) && !IsConsumed(item))
+                if (!TryReadConsumptionState(item, out bool consumed) || !consumed)
                     throw new VerifierRefusal(503, "google_finish_not_consumed");
                 return "consumed";
             }

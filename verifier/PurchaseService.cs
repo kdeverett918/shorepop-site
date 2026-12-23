@@ -15,6 +15,11 @@ public sealed class PurchaseService(
 
     /// <summary>An unacked Apple consumable may be taken over by any player this long after its last claim.</summary>
     public static readonly TimeSpan ReclaimAfter = TimeSpan.FromHours(24);
+    /// <summary>
+    /// Hold window before an unconsumed, unvoided Google Play consumable may move to a reinstalling player id
+    /// (WO-20261212-594; keeps the 15-minute other-player refusal on the first PURCHASED read).
+    /// </summary>
+    public static readonly TimeSpan GooglePlayReclaimAfter = TimeSpan.FromMinutes(15);
     /// <summary>Distinct players that may hold one entitlement (per original transaction); the token-matched player is never capped.</summary>
     public const int MaxEntitlementClaimants = 5;
     /// <summary>A restore proof for a token-bound entitlement must be signed by Apple within this window.</summary>
@@ -70,20 +75,27 @@ public sealed class PurchaseService(
                 storeName, productId, Digest(transactionId), result.Decision.Reason,
                 string.Join(",", result.PreviousClaimants.Select(Digest)), Digest(playerId));
         var stored = store.List(playerId, storeName, ApplicationIdFor(storeName)).First(r => r.TransactionId == transactionId);
+        bool googleHandover = stored.HandedOver || (result.Decision.Action == ClaimAction.Transfer && storeName == ShorepopCatalog.GoogleStore);
         RegisterSubscriptionRevenueCharge(stored, playerId, installId, at);
-        log.LogInformation("validate ok {Store} {Product} kind={Kind} env={Environment} testOrder={TestOrder} refunded={Refunded} tx={Tx}",
-            storeName, productId, verdict.Kind, stored.Environment, stored.TestOrder, stored.Refunded, Digest(transactionId));
-        return Result(stored);
+        log.LogInformation("validate ok {Store} {Product} kind={Kind} env={Environment} testOrder={TestOrder} refunded={Refunded} consumed={Consumed} handover={Handover} tx={Tx}",
+            storeName, productId, verdict.Kind, stored.Environment, stored.TestOrder, stored.Refunded,
+            verdict.ConsumptionStateKnown ? verdict.Consumed : "unknown", googleHandover, Digest(transactionId));
+        return Result(stored, verdict.Consumed, verdict.ConsumptionStateKnown, googleHandover);
     }
 
     /// <summary>
-    /// Who may hold a transaction. Consumables: one owner. A second player may take over an Apple consumable
-    /// only while the owner has not acked a durable grant, and only when (a) the verified JWS carries an
-    /// appAccountToken equal to the requester's derivation (any time), or (b) the last claim is at least
-    /// <see cref="ReclaimAfter"/> old (any player, token or not). Entitlements: any number of claims up to
-    /// <see cref="MaxEntitlementClaimants"/> distinct players per original transaction; when the JWS carries a token,
-    /// a new claimant must match it or present a restore (a JWS for the same original transaction freshly re-signed
-    /// by Apple, newer than any the verifier has stored).
+    /// Who may hold a transaction. Consumables: one owner.
+    /// - Google Play (WO-20261212-594): holds a 15-minute refusal from the last claim, then moves an unacked,
+    ///   unrefunded, confirmed-unconsumed PURCHASED token to a reinstalling player (move, never copy), once per
+    ///   order. Google cannot say whether the first player's save already holds the goods, so an order reaches at most
+    ///   two players. The hold has its own code, transaction_held, because asking again later helps. A token already
+    ///   moved, consumed, voided/refunded, with unknown consumption, or that the older v1 lookup disputes stays
+    ///   refused; its current owner may always ask again.
+    /// - Apple: a second player may take over an unacked consumable when (a) the verified JWS carries an
+    ///   appAccountToken equal to the requester's derivation (any time), or (b) the last claim is at least
+    ///   <see cref="ReclaimAfter"/> old (any player, token or not).
+    /// Entitlements: any number of claims up to <see cref="MaxEntitlementClaimants"/> distinct players per original
+    /// transaction; when the JWS carries a token, a new claimant must match it or present a fresh restore.
     /// </summary>
     public static ClaimDecision Decide(ClaimContext context, string playerId, StoreVerdict verdict, DateTimeOffset at, bool allowTransfer)
     {
@@ -93,12 +105,21 @@ public sealed class PurchaseService(
         {
             if (context.TransactionClaims.Count == 0 || context.TransactionClaims.Any(c => c.PlayerId == playerId)) return ClaimDecision.Claimed;
             const string owned = "transaction_owned_by_another_player";
-            if (!allowTransfer || verdict.Store != ShorepopCatalog.AppleStore) return ClaimDecision.Refused(owned);
+            if (!allowTransfer) return ClaimDecision.Refused(owned);
             if (context.TransactionClaims.Any(c => c.AckedUtc != null)) return ClaimDecision.Refused(owned);
+            var bound = context.TransactionClaims.Max(c => c.BoundUtc);
+            if (verdict.Store == ShorepopCatalog.GoogleStore)
+            {
+                if (context.HandedOver || context.Refunded) return ClaimDecision.Refused(owned);
+                if (verdict.Refunded || verdict.RevenueRefunded || verdict.HandoverHeld) return ClaimDecision.Refused(owned);
+                if (!verdict.ConsumptionStateKnown || verdict.Consumed) return ClaimDecision.Refused(owned);
+                if (at - bound < GooglePlayReclaimAfter) return ClaimDecision.Refused("transaction_held");
+                return ClaimDecision.Transferred("google_unconsumed_reinstall", markHandedOver: true);
+            }
+            if (verdict.Store != ShorepopCatalog.AppleStore) return ClaimDecision.Refused(owned);
             if (tokenMatches) return ClaimDecision.Transferred("app_account_token");
             // Unacked 24 h after the last claim: the owner never durably granted (e.g. killed before commit, then
             // reinstalled as a new anonymous player whose derived token cannot match), so any player may take over.
-            var bound = context.TransactionClaims.Max(c => c.BoundUtc);
             if (at - bound < ReclaimAfter) return ClaimDecision.Refused(owned);
             return ClaimDecision.Transferred(verdict.AppAccountToken != null ? "unacked_24h_mismatch" : "unacked_24h");
         }
@@ -268,9 +289,15 @@ public sealed class PurchaseService(
         string storeName = RequireStore(request.Store, request.ApplicationId);
         string applicationId = ApplicationIdFor(storeName);
         var rows = store.List(playerId, storeName, applicationId);
+        Dictionary<string, (bool Consumed, bool Known)>? consumption = null;
         if (storeName == ShorepopCatalog.AppleStore) await RefreshApple(playerId, rows, cancel);
-        else await RefreshGoogle(playerId, rows, cancel);
-        var results = store.List(playerId, storeName, applicationId).Select(Result).ToList();
+        else consumption = await RefreshGoogle(playerId, rows, cancel);
+        var results = store.List(playerId, storeName, applicationId).Select(r =>
+        {
+            if (consumption != null && consumption.TryGetValue(r.TransactionId, out var c))
+                return Result(r, c.Consumed, c.Known, r.HandedOver);
+            return Result(r, handedOver: r.HandedOver);
+        }).ToList();
         log.LogInformation("reconcile ok {Store} rows={Count} serverApi={ServerApi}", storeName, results.Count,
             storeName == ShorepopCatalog.AppleStore ? appleApi.Configured : google.Configured);
         return results;
@@ -284,17 +311,20 @@ public sealed class PurchaseService(
         string? normalizedInstallId = ShorepopCatalog.NormalizeInstallId(installId);
         var row = store.List(playerId, storeName, applicationId).FirstOrDefault(r => r.TransactionId == transactionId);
         if (row == null) throw new VerifierRefusal(404, "transaction_not_found");
+        Dictionary<string, (bool Consumed, bool Known)>? consumption = null;
         if (storeName == ShorepopCatalog.AppleStore) await RefreshApple(playerId, [row], cancel);
-        else await RefreshGoogle(playerId, [row], cancel);
+        else consumption = await RefreshGoogle(playerId, [row], cancel);
         var refreshed = store.List(playerId, storeName, applicationId).First(r => r.TransactionId == transactionId);
         RegisterSubscriptionRevenueCharge(refreshed, playerId, normalizedInstallId, now());
-        return Result(refreshed);
+        if (consumption != null && consumption.TryGetValue(refreshed.TransactionId, out var c))
+            return Result(refreshed, c.Consumed, c.Known, refreshed.HandedOver);
+        return Result(refreshed, handedOver: refreshed.HandedOver);
     }
 
     private void RegisterSubscriptionRevenueCharge(PurchaseRecord row, string playerId, string? installId, DateTimeOffset at)
     {
         if (!ShorepopCatalog.IsSubscription(row.ProductId) || row.Refunded || row.RevenueRefunded ||
-            row.TestOrder || ShorepopCatalog.IsTestEnvironment(row.Environment) || row.RevenueTransactionId.Length == 0)
+            row.TestOrder || row.HandedOver || ShorepopCatalog.IsTestEnvironment(row.Environment) || row.RevenueTransactionId.Length == 0)
             return;
         store.UpsertSubscriptionRevenueCharge(new SubscriptionRevenueCharge(
             row.Store, row.ApplicationId, row.TransactionId, row.RevenueTransactionId,
@@ -364,9 +394,10 @@ public sealed class PurchaseService(
             log.LogWarning("reconcile: tx={Tx} not bound ({Code}); skipped", Digest(verdict.TransactionId), result.Decision.RefusalCode);
     }
 
-    private async Task RefreshGoogle(string playerId, IReadOnlyList<PurchaseRecord> rows, CancellationToken cancel)
+    private async Task<Dictionary<string, (bool Consumed, bool Known)>> RefreshGoogle(string playerId, IReadOnlyList<PurchaseRecord> rows, CancellationToken cancel)
     {
         if (!google.Configured) throw new VerifierRefusal(503, "google_validation_not_configured");
+        var consumption = new Dictionary<string, (bool Consumed, bool Known)>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
             StoreVerdict verdict;
@@ -382,9 +413,11 @@ public sealed class PurchaseService(
                 // was purged. Keep the ledger intact, but make the caller retry the refresh.
                 throw new VerifierRefusal(503, "google_server_response_unverifiable");
             }
+            consumption[row.TransactionId] = (verdict.Consumed, verdict.ConsumptionStateKnown);
             var at = now();
             store.Bind(Record(playerId, verdict), at, context => Decide(context, playerId, verdict, at, allowTransfer: false));
         }
+        return consumption;
     }
 
     private async Task<StoreVerdict> GoogleVerdict(string productId, string token, CancellationToken cancel)
@@ -412,6 +445,8 @@ public sealed class PurchaseService(
                 var legacy = await google.GetLegacyProductPurchaseAsync(googlePackageId, productId, token, legacyCancel.Token);
                 if (legacy != null)
                 {
+                    // v1 may hold back a handover, nothing else: productsv2 alone decides refunds and consumption (WO-20261212-594).
+                    verdict = verdict with { HandoverHeld = GooglePlayInterpreter.LegacyHoldsHandover(legacy.Value) };
                     var purchaseType = GooglePlayInterpreter.ClassifyPurchaseType(legacy.Value);
                     if (purchaseType == GooglePurchaseType.Test)
                     {
@@ -479,17 +514,25 @@ public sealed class PurchaseService(
         v.RevenueVerified, v.GrossRevenueMicros, v.RevenueCurrency, v.RevenueTransactionId, v.RevenuePurchasedAtUnixMs, v.RevenueRefunded,
         "[]", v.TestOrder);
 
-    private ValidatedNativePurchase Result(PurchaseRecord row)
+    private ValidatedNativePurchase Result(PurchaseRecord row, bool consumed = false, bool consumptionStateKnown = false, bool handedOver = false)
     {
+        bool isHandedOver = handedOver || row.HandedOver;
         var result = new ValidatedNativePurchase
         {
             Store = row.Store, ApplicationId = row.ApplicationId, ProductId = row.ProductId, TransactionId = row.TransactionId,
             Refunded = row.Refunded, Environment = row.Environment,
-            RevenueVerified = row.RevenueVerified, GrossRevenueMicros = row.GrossRevenueMicros,
-            RevenueCurrency = row.RevenueCurrency, RevenueTransactionId = row.RevenueTransactionId,
-            RevenuePurchasedAtUnixMs = row.RevenuePurchasedAtUnixMs,
-            RevenueRefunded = row.RevenueRefunded,
+            // Handed-over Play reinstall orders are not new sales (WO-20261212-594): suppress revenue attribution fields
+            // persistently across Validate retries, Reconcile, and RefreshOwnedRevenue.
+            RevenueVerified = isHandedOver ? false : row.RevenueVerified,
+            GrossRevenueMicros = isHandedOver ? 0 : row.GrossRevenueMicros,
+            RevenueCurrency = isHandedOver ? "" : row.RevenueCurrency,
+            RevenueTransactionId = isHandedOver ? "" : row.RevenueTransactionId,
+            RevenuePurchasedAtUnixMs = isHandedOver ? 0 : row.RevenuePurchasedAtUnixMs,
+            RevenueRefunded = isHandedOver ? false : row.RevenueRefunded,
             TestOrder = row.TestOrder,
+            Consumed = consumed,
+            ConsumptionStateKnown = consumptionStateKnown,
+            HandedOver = isHandedOver,
         };
         if (ShorepopCatalog.IsSubscription(row.ProductId))
         {

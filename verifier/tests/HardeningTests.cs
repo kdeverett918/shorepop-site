@@ -366,7 +366,7 @@ internal static class HardeningTests
 
             // (b2) v2 productsv2 re-read shape with CONSUMPTION_STATE_CONSUMED also recovers when v1 returns null.
             google.LegacyProducts.Remove("tok-cons");
-            google.Products["tok-cons"] = Parse("""{"productLineItem":[{"productId":"gg.shorepop.gems.80","consumptionState":"CONSUMPTION_STATE_CONSUMED","productOfferDetails":{"quantity":1}}],"purchaseStateContext":{"purchaseState":"PURCHASED"},"obfuscatedExternalAccountId":"acct-1"}""");
+            google.Products["tok-cons"] = Parse("""{"productLineItem":[{"productId":"gg.shorepop.gems.80","productOfferDetails":{"quantity":1,"consumptionState":"CONSUMPTION_STATE_CONSUMED"}}],"purchaseStateContext":{"purchaseState":"PURCHASED"},"obfuscatedExternalAccountId":"acct-1"}""");
             var v2ConsRes = await service.FinishGooglePurchaseAsync("p650", new GoogleFinishRequest
             {
                 ProductId = Product, TransactionId = "tok-cons", AccountId = "acct-1",
@@ -817,6 +817,154 @@ internal static class HardeningTests
         finally
         {
             foreach (string s in new[] { "", "-wal", "-shm" }) File.Delete(tieDb + s);
+        }
+
+        // =========================================================================
+        // WO-20261212-594: Reinstalling payer's live Play consumable handover
+        // =========================================================================
+        string handoverDb = Path.Combine(Path.GetTempPath(), "shorepop-handover594-" + Guid.NewGuid().ToString("N") + ".db");
+        try
+        {
+            foreach (var (label, makeStore) in new (string, Func<IPurchaseStore>)[]
+                { ("memory", () => new InMemoryPurchaseStore()), ("sqlite", () => new SqlitePurchaseStore(handoverDb)) })
+            {
+                await testAsync($"WO-20261212-594 ({label}): live unconsumed Play consumable transfers after 15m; inside 15m, consumed, voided, acked or unknown-consumption stays 409", async () =>
+                {
+                    var t0 = new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
+                    var clockNow = t0;
+                    var store = makeStore();
+                    var google = new HardeningGoogleApi();
+                    var service = new PurchaseService(verifier,
+                        new AppleTransactionChecker(verifier, ShorepopCatalog.AppleBundleId, AppleTransactionChecker.DefaultEnvironments),
+                        new FakeApple(), google, store, ShorepopCatalog.GooglePackageId, NullLogger<PurchaseService>.Instance,
+                        clock: () => clockNow);
+
+                    NativePurchaseProof PlayProof(string token) => new()
+                    {
+                        Store = ShorepopCatalog.GoogleStore,
+                        ApplicationId = ShorepopCatalog.GooglePackageId,
+                        ProductId = Product,
+                        TransactionId = token,
+                    };
+
+                    // 1) Unconsumed PURCHASED consumable bound to playerA -> refused for playerB inside 15m -> moved to playerB after 15m.
+                    google.Products["tok-reinstall-ok"] = Parse("""{"orderId":"GPA.594-0001","productLineItem":[{"productId":"gg.shorepop.gems.80","productOfferDetails":{"quantity":1,"consumptionState":"CONSUMPTION_STATE_YET_TO_BE_CONSUMED"}}],"purchaseStateContext":{"purchaseState":"PURCHASED"}}""");
+                    google.LegacyProducts["tok-reinstall-ok"] = Parse("""{"orderId":"GPA.594-0001","purchaseState":0,"consumptionState":0}""");
+                    google.Orders["GPA.594-0001"] = Parse("""{"orderId":"GPA.594-0001","purchaseToken":"tok-reinstall-ok","state":"PROCESSED","orderHistory":{"processedEvent":{"eventTime":"2026-12-13T11:59:00Z"}},"lineItems":[{"productId":"gg.shorepop.gems.80","oneTimePurchaseDetails":{"quantity":1}}],"total":{"currencyCode":"USD","units":"1","nanos":990000000}}""");
+
+                    var first = await service.ValidateAsync("playA", PlayProof("tok-reinstall-ok"), default);
+                    Expect(!first.Refunded && first.RevenueVerified && first.GrossRevenueMicros == 1_990_000, "initial playerA validation ok");
+                    Expect(first.ConsumptionStateKnown && !first.Consumed && !first.HandedOver, "initial verdict exposes unconsumed state");
+
+                    // Inside 15-minute window: playerB is told to ask again later, still with a 409.
+                    clockNow = t0.AddMinutes(14).AddSeconds(59);
+                    await RejectsAsync(409, "transaction_held", () => service.ValidateAsync("playB", PlayProof("tok-reinstall-ok"), default));
+                    Expect(store.Claimants(ShorepopCatalog.GoogleStore, ShorepopCatalog.GooglePackageId, "tok-reinstall-ok").SequenceEqual(["playA"]), "owner unchanged inside 15m");
+
+                    // Past 15-minute window while PURCHASED and unconsumed: moves single ledger row to playerB (never copies).
+                    clockNow = t0.AddMinutes(15);
+                    var moved = await service.ValidateAsync("playB", PlayProof("tok-reinstall-ok"), default);
+                    Expect(moved.TransactionId == "tok-reinstall-ok" && !moved.Refunded && moved.HandedOver, "playerB receives handed-over token");
+                    Expect(moved.ConsumptionStateKnown && !moved.Consumed, "handed-over verdict exposes unconsumed state");
+                    Expect(!moved.RevenueVerified && moved.GrossRevenueMicros == 0 && moved.RevenueTransactionId == "", "handed-over order must not re-emit verified revenue");
+                    Expect(store.Claimants(ShorepopCatalog.GoogleStore, ShorepopCatalog.GooglePackageId, "tok-reinstall-ok").SequenceEqual(["playB"]), "moved strictly to playB (no copy)");
+                    Expect(store.List("playA", ShorepopCatalog.GoogleStore, ShorepopCatalog.GooglePackageId).All(r => r.TransactionId != "tok-reinstall-ok"), "playA lost ownership");
+                    var transfers = store.Transfers(ShorepopCatalog.GoogleStore, ShorepopCatalog.GooglePackageId, "tok-reinstall-ok");
+                    Expect(transfers.Count == 1 && transfers[0].FromPlayer == "playA" && transfers[0].ToPlayer == "playB" && transfers[0].Reason == "google_unconsumed_reinstall", "transfer audit logged");
+
+                    // Fable P1-2: client timeout/kill before commit -> playB retries ValidateAsync, ReconcileAsync, and
+                    // RefreshOwnedRevenueAsync -> ALL MUST keep HandedOver=true with zeroed revenue (never duplicate IAP revenue)!
+                    clockNow = t0.AddMinutes(16);
+                    var retryAfterTimeout = await service.ValidateAsync("playB", PlayProof("tok-reinstall-ok"), default);
+                    Expect(retryAfterTimeout.HandedOver && !retryAfterTimeout.RevenueVerified && retryAfterTimeout.GrossRevenueMicros == 0 &&
+                        retryAfterTimeout.RevenueCurrency == "" && retryAfterTimeout.RevenueTransactionId == "" && retryAfterTimeout.RevenuePurchasedAtUnixMs == 0,
+                        "Fable P1-2: ValidateAsync retry by reinstalled player preserves HandedOver=true and zeroed revenue");
+                    var recBeforeConsume = (await service.ReconcileAsync("playB", new ReconcileRequest { Store = ShorepopCatalog.GoogleStore, ApplicationId = ShorepopCatalog.GooglePackageId }, default))
+                        .Single(r => r.TransactionId == "tok-reinstall-ok");
+                    Expect(recBeforeConsume.HandedOver && !recBeforeConsume.RevenueVerified && recBeforeConsume.GrossRevenueMicros == 0,
+                        "Fable P1-2: ReconcileAsync preserves HandedOver=true and zeroed revenue");
+                    var refreshedHandover = await service.RefreshOwnedRevenueAsync("playB", ShorepopCatalog.GoogleStore, ShorepopCatalog.GooglePackageId, "tok-reinstall-ok", default);
+                    Expect(refreshedHandover.HandedOver && !refreshedHandover.RevenueVerified && refreshedHandover.GrossRevenueMicros == 0,
+                        "Fable P1-2: RefreshOwnedRevenueAsync preserves HandedOver=true and zeroed revenue");
+
+                    if (label == "sqlite")
+                    {
+                        // Reopen SQLite from disk to prove HandedOver & HandedOverUtc survive server restart!
+                        var reopenedStore = new SqlitePurchaseStore(handoverDb);
+                        var reopenedSvc = new PurchaseService(verifier,
+                            new AppleTransactionChecker(verifier, ShorepopCatalog.AppleBundleId, AppleTransactionChecker.DefaultEnvironments),
+                            new FakeApple(), google, reopenedStore, ShorepopCatalog.GooglePackageId, NullLogger<PurchaseService>.Instance,
+                            clock: () => clockNow);
+                        var afterRestart = await reopenedSvc.ValidateAsync("playB", PlayProof("tok-reinstall-ok"), default);
+                        Expect(afterRestart.HandedOver && !afterRestart.RevenueVerified && afterRestart.GrossRevenueMicros == 0,
+                            "Fable P1-2: SQLite restart retry preserves HandedOver=true and zeroed revenue");
+                        var persistedRow = reopenedStore.List("playB", ShorepopCatalog.GoogleStore, ShorepopCatalog.GooglePackageId)
+                            .Single(r => r.TransactionId == "tok-reinstall-ok");
+                        Expect(persistedRow.HandedOver && persistedRow.HandedOverUtc != null,
+                            "Fable P1-2: SQLite persists HandedOver and HandedOverUtc");
+                    }
+
+                    // PlayerA cannot immediately steal it back inside 15m of handover.
+                    clockNow = t0.AddMinutes(20);
+                    await RejectsAsync(409, "transaction_owned_by_another_player", () => service.ValidateAsync("playA", PlayProof("tok-reinstall-ok"), default));
+
+                    // Once Play reports CONSUMED, handed-over owner sees Consumed=true & ConsumptionStateKnown=true
+                    // while keeping HandedOver=true with zeroed revenue, and a third player stays 409 forever.
+                    google.Products["tok-reinstall-ok"] = Parse("""{"orderId":"GPA.594-0001","productLineItem":[{"productId":"gg.shorepop.gems.80","productOfferDetails":{"quantity":1,"consumptionState":"CONSUMPTION_STATE_CONSUMED"}}],"purchaseStateContext":{"purchaseState":"PURCHASED"}}""");
+                    google.LegacyProducts["tok-reinstall-ok"] = Parse("""{"orderId":"GPA.594-0001","purchaseState":0,"consumptionState":1}""");
+                    clockNow = t0.AddHours(2);
+                    var ownerConsumed = await service.ValidateAsync("playB", PlayProof("tok-reinstall-ok"), default);
+                    Expect(ownerConsumed.ConsumptionStateKnown && ownerConsumed.Consumed && ownerConsumed.HandedOver &&
+                        !ownerConsumed.RevenueVerified && ownerConsumed.GrossRevenueMicros == 0,
+                        "handed-over owner retry reports Consumed=true while keeping HandedOver=true and zeroed revenue");
+                    var reconciled = await service.ReconcileAsync("playB", new ReconcileRequest { Store = ShorepopCatalog.GoogleStore, ApplicationId = ShorepopCatalog.GooglePackageId }, default);
+                    var recRow = reconciled.Single(r => r.TransactionId == "tok-reinstall-ok");
+                    Expect(recRow.ConsumptionStateKnown && recRow.Consumed && recRow.HandedOver &&
+                        !recRow.RevenueVerified && recRow.GrossRevenueMicros == 0,
+                        "reconcile exposes live Consumed=true while keeping HandedOver=true and zeroed revenue");
+                    await RejectsAsync(409, "transaction_owned_by_another_player", () => service.ValidateAsync("playC", PlayProof("tok-reinstall-ok"), default));
+
+                    // 2) Voided/cancelled token stays refused forever even past 15m.
+                    clockNow = t0;
+                    google.Products["tok-reinstall-void"] = Parse("""{"productLineItem":[{"productId":"gg.shorepop.gems.80","productOfferDetails":{"quantity":1,"consumptionState":"CONSUMPTION_STATE_YET_TO_BE_CONSUMED"}}],"purchaseStateContext":{"purchaseState":"PURCHASED"}}""");
+                    await service.ValidateAsync("playVoidA", PlayProof("tok-reinstall-void"), default);
+                    google.Products["tok-reinstall-void"] = Parse("""{"productLineItem":[{"productId":"gg.shorepop.gems.80","productOfferDetails":{"quantity":1,"consumptionState":"CONSUMPTION_STATE_YET_TO_BE_CONSUMED"}}],"purchaseStateContext":{"purchaseState":"CANCELLED"}}""");
+                    clockNow = t0.AddHours(2);
+                    await RejectsAsync(409, "transaction_owned_by_another_player", () => service.ValidateAsync("playVoidB", PlayProof("tok-reinstall-void"), default));
+
+                    // 3) Token whose consumptionState is omitted by both v2 and v1 stays fail-closed 409 past 15m.
+                    clockNow = t0;
+                    google.Products["tok-reinstall-unknown"] = Parse("""{"productLineItem":[{"productId":"gg.shorepop.gems.80"}],"purchaseStateContext":{"purchaseState":"PURCHASED"}}""");
+                    var unkFirst = await service.ValidateAsync("playUnkA", PlayProof("tok-reinstall-unknown"), default);
+                    Expect(!unkFirst.ConsumptionStateKnown && !unkFirst.Consumed, "omitted consumptionState reports unknown");
+                    clockNow = t0.AddHours(2);
+                    await RejectsAsync(409, "transaction_owned_by_another_player", () => service.ValidateAsync("playUnkB", PlayProof("tok-reinstall-unknown"), default));
+
+                    // 4) productsv2 alone says an order is unused: v1 cannot supply it, and a handover does not need v1 to answer.
+                    clockNow = t0;
+                    google.Products["tok-reinstall-v1"] = Parse("""{"productLineItem":[{"productId":"gg.shorepop.gems.80"}],"purchaseStateContext":{"purchaseState":"PURCHASED"}}""");
+                    google.LegacyProducts["tok-reinstall-v1"] = Parse("""{"purchaseState":0,"consumptionState":0}""");
+                    await service.ValidateAsync("playV1A", PlayProof("tok-reinstall-v1"), default);
+                    clockNow = t0.AddMinutes(16);
+                    await RejectsAsync(409, "transaction_owned_by_another_player", () => service.ValidateAsync("playV1B", PlayProof("tok-reinstall-v1"), default));
+                    google.Products["tok-reinstall-v1"] = Parse("""{"productLineItem":[{"productId":"gg.shorepop.gems.80","productOfferDetails":{"quantity":1,"consumptionState":"CONSUMPTION_STATE_YET_TO_BE_CONSUMED"}}],"purchaseStateContext":{"purchaseState":"PURCHASED"}}""");
+                    google.LegacyProducts.Remove("tok-reinstall-v1");
+                    var v2Moved = await service.ValidateAsync("playV1B", PlayProof("tok-reinstall-v1"), default);
+                    Expect(v2Moved.TransactionId == "tok-reinstall-v1" && v2Moved.HandedOver && v2Moved.ConsumptionStateKnown && !v2Moved.Consumed, "v2 unconsumed handover ok without v1");
+
+                    // 5) Server-acked Google Play claim (e.g. via FinishGooglePurchaseAsync) never transfers even if Play read lags.
+                    clockNow = t0;
+                    google.Products["tok-reinstall-acked"] = Parse("""{"productLineItem":[{"productId":"gg.shorepop.gems.80","productOfferDetails":{"quantity":1,"consumptionState":"CONSUMPTION_STATE_YET_TO_BE_CONSUMED"}}],"purchaseStateContext":{"purchaseState":"PURCHASED"}}""");
+                    await service.ValidateAsync("playAckA", PlayProof("tok-reinstall-acked"), default);
+                    store.Ack(ShorepopCatalog.GoogleStore, ShorepopCatalog.GooglePackageId, "tok-reinstall-acked", "playAckA", clockNow);
+                    clockNow = t0.AddHours(2);
+                    await RejectsAsync(409, "transaction_owned_by_another_player", () => service.ValidateAsync("playAckB", PlayProof("tok-reinstall-acked"), default));
+                });
+            }
+        }
+        finally
+        {
+            foreach (string s in new[] { "", "-wal", "-shm" }) File.Delete(handoverDb + s);
         }
     }
 
