@@ -58,7 +58,7 @@
   "tl_pace_help_pct": 100,
   "meta_sdk_launch_pct": 100,
   "campaign_objectives": {},
-  "studio_device_hashes": ["e007108afe51bc2dcdbdf9ee623f3a225e6ea5b41353007078b73eec78593667"],
+  "studio_device_hashes": ["e007108afe51bc2dcdbdf9ee623f3a225e6ea5b41353007078b73eec78593667", "2752162ca245a58dcf1eb1ee98492071fe6923e57bbc1e35d0d9f0a3ca57bace"],
   "telemetry": {
     "rev_pulse": {
       "pulse_gate_on": 1,
