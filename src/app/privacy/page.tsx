@@ -75,6 +75,10 @@ export default function PrivacyPage() {
               by turning off <strong>Share stats</strong>. That also erases recordings still waiting
               on your device.
             </p>
+            <p>
+              We do not sell recordings. Google, Anthropic and OpenAI, whose AI tools help us find
+              problems in the game, may process pictures and notes from recordings for us.
+            </p>
 
             <h2 className={headingClass}>Advertising and measuring campaigns</h2>
             <p>
@@ -243,6 +247,18 @@ export default function PrivacyPage() {
                   Render
                 </a>{' '}
                 (website and service hosting, including screen recordings)
+              </li>
+              <li>
+                <a href="https://www.anthropic.com/legal/privacy" className={linkClass}>
+                  Anthropic
+                </a>{' '}
+                (AI tools that help us read screen recordings)
+              </li>
+              <li>
+                <a href="https://openai.com/policies/privacy-policy/" className={linkClass}>
+                  OpenAI
+                </a>{' '}
+                (AI tools that help us read screen recordings)
               </li>
             </ul>
 

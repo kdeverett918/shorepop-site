@@ -20,7 +20,7 @@ export const siteConfig = {
   ogImageAlt:
     'A captain circles treasure chests with a golden rope behind a speedboat while a shark closes in, beside the Shorepop Tide Lasso logo.',
   owner: 'Dizzywalk Records LLC',
-  policyDate: '2026-12-23',
+  policyDate: '2026-12-26',
 } as const
 
 const mailto = (subject: string) =>
