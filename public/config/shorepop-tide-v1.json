@@ -49,6 +49,11 @@
     }
   },
   "tl_first_loop": true,
+  "tl_spanish": true,
+  "tl_living_sea": true,
+  "tl_guardians": true,
+  "tl_every_touch": true,
+  "tl_shore_closes": true,
   "tl_pearl_knock": true,
   "tl_loss_help": true,
   "tl_loss_help_holdout_pct": 10,
